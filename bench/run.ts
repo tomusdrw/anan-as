@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
+import { parseJson } from "../bin/src/json-parse.js";
 import "json-bigint-patch";
 
 import type { PvmApi } from "../bin/src/trace-replay.js";
@@ -251,7 +252,7 @@ function benchW3f(dir: string, pvm: PvmApi): BenchResult | null {
   const tests: W3fTest[] = [];
   for (const file of files) {
     const content = readFileSync(join(dir, file), "utf-8");
-    tests.push(JSON.parse(content));
+    tests.push(parseJson<W3fTest>(content));
   }
 
   const result = benchRun("w3f-all", () => {
