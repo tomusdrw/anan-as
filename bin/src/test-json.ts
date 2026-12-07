@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { parseJson } from "./json-parse.js";
 import "json-bigint-patch";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -110,7 +111,7 @@ function readFromStdin<T extends ProcessableData>(processJson: ProcessJsonFn<T>,
   process.stdin.on("data", (data) => {
     buffer += data;
     if (buffer.endsWith("\n\n")) {
-      const json = JSON.parse(buffer);
+      const json = parseJson<T>(buffer);
       const out = processJson(json, options, "-");
       // clear previous buffer
       buffer = "";
@@ -136,7 +137,7 @@ function processFile<T extends ProcessableData>(
     const fileContent = readFileSync(absolutePath, "utf-8");
 
     // Parse the JSON content
-    jsonData = JSON.parse(fileContent);
+    jsonData = parseJson<T>(fileContent);
   } catch (error) {
     status.fail.push({ filePath, name: "<unknown>" });
     console.error(`Error reading file: ${filePath}`);
