@@ -53,13 +53,13 @@
 		"node": ">=18.3.0"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.10",
+		"@biomejs/biome": "^2.6.11",
 		"@typeberry/lib": "^0.11.0",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"assemblyscript": "^0.28.21",
 		"esbuild": "^0.28.2",
 		"json-bigint-patch": "0.0.9",
-		"tsx": "^4.23.15",
+		"tsx": "^4.23.16",
 		"typescript": "^7.0.2"
 	},
 	"files": [
