@@ -24,6 +24,13 @@ class BlockGasCost {
   gas: Gas = u64(0);
 }
 
+/**
+ * Per-block gas costs keyed by `BasicBlocks` start positions.
+ * Unlike `disassembleStructured`'s `blocks`, a start position is
+ * `terminator pc + 1 + skip` with `skip` capped at 25, so when more than
+ * 24 bytes separate a terminating instruction from the next instruction
+ * the reported `pc` points into the gap, not at the next instruction.
+ */
 export function getBlockGasCosts(input: u8[], kind: InputKind, withMetadata: HasMetadata): BlockGasCost[] {
   const decoded = decodeProgramWithMetadata(input, kind, withMetadata, true);
   const blockCosts: BlockGasCost[] = [];

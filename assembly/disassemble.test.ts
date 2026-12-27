@@ -547,6 +547,16 @@ export const TESTS: Test[] = [
     assertBlock(assert, gapRes.blocks[0], 0, 0, 26, 1, u64(1));
     assertBlock(assert, gapRes.blocks[1], 1, 31, 32, 1, u64(1));
 
+    // `getBlockGasCosts` intentionally diverges here: `BasicBlocks` caps
+    // the next start at pc 0 + 1 + 25 (MAX_SKIP + 1), inside the gap,
+    // instead of the next actual instruction at pc 31. Gas per block agrees.
+    const gapCosts = getBlockGasCosts(gapBlob, InputKind.Generic, HasMetadata.No);
+    assert.isEqual(gapCosts.length, 2, "gap getBlockGasCosts count");
+    assert.isEqual(gapCosts[0].pc, 0, "gap cost[0] pc");
+    assert.isEqual(gapCosts[0].gas, u64(1), "gap cost[0] gas");
+    assert.isEqual(gapCosts[1].pc, 26, "gap cost[1] pc capped at 0 + 1 + MAX_SKIP + 1");
+    assert.isEqual(gapCosts[1].gas, u64(1), "gap cost[1] gas");
+
     // 2. Jump table entry >= 2^32 is clamped to 0xffff_ffff instead of wrapping to 0
     const overflowBlob: u8[] = [
       1, // jumpTableLength = 1
