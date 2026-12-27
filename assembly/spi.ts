@@ -11,6 +11,25 @@ export const ARGS_SEGMENT_START: u32 = 2 ** 32 - SEGMENT_SIZE - MAX_ARGS_LEN;
 /** https://graypaper.fluffylabs.dev/#/ab2cdbd/2d33022d3502?v=0.7.2 */
 export const STACK_SEGMENT_END: u32 = ARGS_SEGMENT_START - SEGMENT_SIZE;
 
+/** Extract the PVM program blob from an SPI binary without allocating memory pages. */
+export function extractSpiCode(data: Uint8Array): Uint8Array {
+  const decoder = new Decoder(data);
+
+  const roLength = decoder.u24();
+  const rwLength = decoder.u24();
+  decoder.u16(); // heapPages
+  decoder.u24(); // stackSize
+
+  decoder.bytes(roLength);
+  decoder.bytes(rwLength);
+
+  const codeLength = decoder.u32();
+  const code = decoder.bytes(codeLength);
+  decoder.finish();
+
+  return code;
+}
+
 /** https://graypaper.fluffylabs.dev/#/ab2cdbd/2da3002da300?v=0.7.2 */
 export function decodeSpi(
   data: Uint8Array,

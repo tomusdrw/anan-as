@@ -1,7 +1,8 @@
-import { Args, Arguments, DECODERS, REQUIRED_BYTES } from "./arguments";
+import { Args, Arguments, DECODERS, MAX_DIRECT_READ_BYTES } from "./arguments";
 import { Decoder } from "./codec";
 import { INSTRUCTIONS, MISSING_INSTRUCTION } from "./instructions";
 import { Inst } from "./instructions/utils";
+import { IntMath } from "./math";
 import { portable } from "./portable";
 import { Registers } from "./registers";
 
@@ -154,7 +155,7 @@ export class GasCosts {
     }
 
     // sum up costs per block
-    if (useBlockGasCost) {
+    if (useBlockGasCost && len > 0) {
       let previousStart: u32 = 0;
       let previousSum: u32 = 0;
       for (let n: i32 = 0; n < len; n += 1) {
@@ -301,20 +302,23 @@ export class Program {
 }
 
 // Pre-allocated buffer for the rare case when code is shorter than needed.
-// Max REQUIRED_BYTES is 9 (OneRegOneExtImm). We allocate 16 for safety.
+// Max MAX_DIRECT_READ_BYTES is 9 (OneRegOneExtImm). We allocate 16 for safety.
 const EXTENDED_BUF: Code = new StaticArray<u8>(16);
 
 export function decodeArguments(args: Args, kind: Arguments, code: Code, offset: i32, lim: u32): Args {
-  if (code.length < offset + REQUIRED_BYTES[kind]) {
+  const maxReadBytes = unchecked(MAX_DIRECT_READ_BYTES[kind]);
+  if (code.length < offset + maxReadBytes) {
     // in case we have less data than needed we extend the data with zeros.
-    const reqBytes = unchecked(REQUIRED_BYTES[kind]);
-    for (let i = 0; i < reqBytes; i++) {
+    for (let i = 0; i < maxReadBytes; i++) {
       EXTENDED_BUF[i] = 0;
     }
-    for (let i = offset; i < code.length; i++) {
-      EXTENDED_BUF[i - offset] = unchecked(code[i]);
+    const available = code.length > offset ? code.length - offset : 0;
+    const copyLen = IntMath.minI32(available, EXTENDED_BUF.length);
+    for (let i = 0; i < copyLen; i++) {
+      EXTENDED_BUF[i] = unchecked(code[offset + i]);
     }
-    return unchecked(DECODERS[kind])(args, EXTENDED_BUF, 0, lim);
+    const safeLim = IntMath.minU32(lim, u32(available));
+    return unchecked(DECODERS[kind])(args, EXTENDED_BUF, 0, safeLim);
   }
   return unchecked(DECODERS[kind])(args, code, offset, offset + lim);
 }

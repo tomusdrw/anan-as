@@ -21,6 +21,14 @@ export enum Arguments {
 export const RELEVANT_ARGS: StaticArray<i32> = StaticArray.fromArray<i32>([0, 1, 2, 1, 2, 3, 3, 3, 2, 3, 3, 4, 3]);
 /** How many bytes is required by given `Arguments`. */
 export const REQUIRED_BYTES: StaticArray<i32> = StaticArray.fromArray<i32>([0, 0, 1, 0, 1, 9, 1, 1, 1, 1, 1, 2, 2]);
+/**
+ * Maximum number of argument bytes a decoder may directly read past `offset`
+ * regardless of `lim` (e.g. variable-length first immediate up to 4 bytes).
+ * Used by `decodeArguments` to zero-pad truncated trailing instructions safely.
+ */
+export const MAX_DIRECT_READ_BYTES: StaticArray<i32> = StaticArray.fromArray<i32>([
+  0, 0, 5, 0, 1, 9, 5, 5, 1, 1, 1, 6, 2,
+]);
 
 // @unmanaged
 export class Args {

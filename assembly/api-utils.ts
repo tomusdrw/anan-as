@@ -1,11 +1,13 @@
-import { buildMemory, getAssembly, vmDestroy, vmExecute, vmInit, vmRunOnce } from "./api-internal";
-import { InitialChunk, InitialPage, VmInput, VmOutput, VmPause, VmRunOptions } from "./api-types";
+import { buildMemory, disassembleProgram, getAssembly, vmDestroy, vmExecute, vmInit, vmRunOnce } from "./api-internal";
+import { DisassembledProgram, InitialChunk, InitialPage, VmInput, VmOutput, VmPause, VmRunOptions } from "./api-types";
 import { Gas } from "./gas";
 import { Interpreter } from "./interpreter";
 import { MaybePageFault, MemoryBuilder } from "./memory";
-import { deblob, extractCodeAndMetadata, liftBytes, ProgramCounter } from "./program";
+import { deblob, extractCodeAndMetadata, liftBytes, Program, ProgramCounter } from "./program";
 import { NO_OF_REGISTERS, newRegisters, Registers } from "./registers";
-import { decodeSpi, StandardProgram } from "./spi";
+import { decodeSpi, extractSpiCode, StandardProgram } from "./spi";
+
+export { Arguments } from "./arguments";
 
 export enum InputKind {
   Generic = 0,
@@ -38,20 +40,57 @@ export function getBlockGasCosts(input: u8[], kind: InputKind, withMetadata: Has
   return blockCosts;
 }
 
+class DecodedProgram {
+  constructor(
+    public readonly program: Program,
+    public readonly metadata: Uint8Array,
+  ) {}
+}
+
+function decodeProgramWithMetadata(input: u8[], kind: InputKind, withMetadata: HasMetadata): DecodedProgram {
+  let code = liftBytes(input);
+  let metadata = new Uint8Array(0);
+
+  if (withMetadata === HasMetadata.Yes) {
+    const data = extractCodeAndMetadata(code);
+    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
+    code = data.code;
+    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
+    metadata = data.metadata;
+  }
+
+  if (kind === InputKind.Generic) {
+    return new DecodedProgram(deblob(code, false), metadata);
+  }
+
+  if (kind === InputKind.SPI) {
+    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
+    const spiCode = extractSpiCode(code);
+    return new DecodedProgram(deblob(spiCode, false), metadata);
+  }
+
+  throw new Error(`Unknown kind: ${kind}`);
+}
+
 export function disassemble(input: u8[], kind: InputKind, withMetadata: HasMetadata): string {
-  const program = prepareProgram(kind, withMetadata, input, [], [], [], [], 0, false);
+  const decoded = decodeProgramWithMetadata(input, kind, withMetadata);
 
   let output = "";
   if (withMetadata === HasMetadata.Yes) {
     output = "Metadata: \n";
     output += "0x";
-    output += program.metadata.reduce((acc, x) => acc + x.toString(16).padStart(2, "0"), "");
+    output += decoded.metadata.reduce((acc, x) => acc + x.toString(16).padStart(2, "0"), "");
     output += "\n\n";
   }
 
-  output += getAssembly(program.program);
+  output += getAssembly(decoded.program);
 
   return output;
+}
+
+export function disassembleStructured(input: u8[], kind: InputKind, withMetadata: HasMetadata): DisassembledProgram {
+  const decoded = decodeProgramWithMetadata(input, kind, withMetadata);
+  return disassembleProgram(decoded.program, decoded.metadata);
 }
 
 export function prepareProgram(
