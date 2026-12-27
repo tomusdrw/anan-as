@@ -11,18 +11,17 @@ export const ARGS_SEGMENT_START: u32 = 2 ** 32 - SEGMENT_SIZE - MAX_ARGS_LEN;
 /** https://graypaper.fluffylabs.dev/#/ab2cdbd/2d33022d3502?v=0.7.2 */
 export const STACK_SEGMENT_END: u32 = ARGS_SEGMENT_START - SEGMENT_SIZE;
 
-/** https://graypaper.fluffylabs.dev/#/ab2cdbd/2da3002da300?v=0.7.2 */
-export function decodeSpi(
-  data: Uint8Array,
-  args: Uint8Array,
-  preallocateMemoryPages: u32 = 0,
-  useBlockGas: boolean = false,
-): StandardProgram {
-  const argsLength = <u32>args.length;
-  if (argsLength > MAX_ARGS_LEN) {
-    throw new Error(`Arguments length is too big. Got: ${argsLength}, max: ${MAX_ARGS_LEN}`);
-  }
+class SpiBinary {
+  constructor(
+    public readonly roMem: Uint8Array,
+    public readonly rwMem: Uint8Array,
+    public readonly heapPages: u16,
+    public readonly stackSize: u32,
+    public readonly code: Uint8Array,
+  ) {}
+}
 
+function parseSpiBinary(data: Uint8Array): SpiBinary {
   const decoder = new Decoder(data);
 
   const roLength = decoder.u24();
@@ -37,22 +36,46 @@ export function decodeSpi(
   const code = decoder.bytes(codeLength);
   decoder.finish();
 
-  const program = deblob(code, useBlockGas);
+  return new SpiBinary(roMem, rwMem, heapPages, stackSize, code);
+}
+
+/** Extract the PVM program blob from an SPI binary without allocating memory pages. */
+export function extractSpiCode(data: Uint8Array): Uint8Array {
+  return parseSpiBinary(data).code;
+}
+
+/** https://graypaper.fluffylabs.dev/#/ab2cdbd/2da3002da300?v=0.7.2 */
+export function decodeSpi(
+  data: Uint8Array,
+  args: Uint8Array,
+  preallocateMemoryPages: u32 = 0,
+  useBlockGas: boolean = false,
+): StandardProgram {
+  const argsLength = <u32>args.length;
+  if (argsLength > MAX_ARGS_LEN) {
+    throw new Error(`Arguments length is too big. Got: ${argsLength}, max: ${MAX_ARGS_LEN}`);
+  }
+
+  const spi = parseSpiBinary(data);
+  const roLength = u32(spi.roMem.length);
+  const rwLength = u32(spi.rwMem.length);
+
+  const program = deblob(spi.code, useBlockGas);
 
   // building memory
   const builder = new MemoryBuilder(preallocateMemoryPages);
 
   const heapStart = 2 * SEGMENT_SIZE + alignToSegmentSize(roLength);
   const heapZerosStart = heapStart + alignToPageSize(rwLength);
-  const heapZerosLength = heapPages * PAGE_SIZE;
+  const heapZerosLength = u32(spi.heapPages) * PAGE_SIZE;
 
-  const stackLength = alignToPageSize(stackSize);
+  const stackLength = alignToPageSize(spi.stackSize);
   // stackLength is bounded to `2**24`, so there is no risk of underflow here.
   const stackStart = STACK_SEGMENT_END - stackLength;
 
   // readable memory
   if (roLength > 0) {
-    builder.setData(Access.Read, SEGMENT_SIZE, roMem);
+    builder.setData(Access.Read, SEGMENT_SIZE, spi.roMem);
   }
   if (argsLength > 0) {
     builder.setData(Access.Read, ARGS_SEGMENT_START, args);
@@ -60,7 +83,7 @@ export function decodeSpi(
 
   // writable memory
   if (rwLength > 0) {
-    builder.setData(Access.Write, heapStart, rwMem);
+    builder.setData(Access.Write, heapStart, spi.rwMem);
   }
   if (heapZerosLength > 0) {
     builder.setEmpty(Access.Write, heapZerosStart, heapZerosLength);

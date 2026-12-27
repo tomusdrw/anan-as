@@ -1,3 +1,4 @@
+import * as disassemble from "./disassemble.test";
 import * as bit from "./instructions/bit.test";
 import * as branch from "./instructions/branch.test";
 import * as logic from "./instructions/logic.test";
@@ -13,6 +14,7 @@ export function runAllTests(): void {
 
   a += run(bit.TESTS, "bit.ts");
   a += run(branch.TESTS, "branch.ts");
+  a += run(disassemble.TESTS, "disassemble.ts");
   a += run(logic.TESTS, "logic.ts");
   a += run(math.TESTS, "math.ts");
   a += run(memory.TESTS, "memory.ts");

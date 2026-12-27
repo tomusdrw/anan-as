@@ -1,11 +1,13 @@
-import { buildMemory, getAssembly, vmDestroy, vmExecute, vmInit, vmRunOnce } from "./api-internal";
-import { InitialChunk, InitialPage, VmInput, VmOutput, VmPause, VmRunOptions } from "./api-types";
+import { buildMemory, disassembleProgram, getAssembly, vmDestroy, vmExecute, vmInit, vmRunOnce } from "./api-internal";
+import { DisassembledProgram, InitialChunk, InitialPage, VmInput, VmOutput, VmPause, VmRunOptions } from "./api-types";
 import { Gas } from "./gas";
 import { Interpreter } from "./interpreter";
 import { MaybePageFault, MemoryBuilder } from "./memory";
-import { deblob, extractCodeAndMetadata, liftBytes, ProgramCounter } from "./program";
+import { CodeAndMetadata, deblob, extractCodeAndMetadata, liftBytes, Program, ProgramCounter } from "./program";
 import { NO_OF_REGISTERS, newRegisters, Registers } from "./registers";
-import { decodeSpi, StandardProgram } from "./spi";
+import { decodeSpi, extractSpiCode, StandardProgram } from "./spi";
+
+export { Arguments } from "./arguments";
 
 export enum InputKind {
   Generic = 0,
@@ -19,39 +21,79 @@ export enum HasMetadata {
 
 class BlockGasCost {
   pc: ProgramCounter = 0;
-  gas: Gas = 0;
+  gas: Gas = u64(0);
 }
 
 export function getBlockGasCosts(input: u8[], kind: InputKind, withMetadata: HasMetadata): BlockGasCost[] {
-  const program = prepareProgram(kind, withMetadata, input, [], [], [], [], 0, true);
+  const decoded = decodeProgramWithMetadata(input, kind, withMetadata, true);
   const blockCosts: BlockGasCost[] = [];
-  const costs = program.program.gasCosts.codeAndGas;
+  const costs = decoded.program.gasCosts.codeAndGas;
   for (let n: i32 = 0; n < costs.length; n += 1) {
     const gas = costs[n] >> 8;
     if (gas !== 0) {
       const x = new BlockGasCost();
       x.pc = n;
-      x.gas = costs[n];
+      x.gas = u64(gas);
       blockCosts.push(x);
     }
   }
   return blockCosts;
 }
 
+class DecodedProgram {
+  constructor(
+    public readonly program: Program,
+    public readonly metadata: Uint8Array,
+  ) {}
+}
+
+function extractInputCodeAndMetadata(input: u8[], withMetadata: HasMetadata): CodeAndMetadata {
+  const lifted = liftBytes(input);
+  if (withMetadata === HasMetadata.Yes) {
+    return extractCodeAndMetadata(lifted);
+  }
+  return new CodeAndMetadata(lifted, new Uint8Array(0));
+}
+
+function decodeProgramWithMetadata(
+  input: u8[],
+  kind: InputKind,
+  withMetadata: HasMetadata,
+  useBlockGas: boolean = false,
+): DecodedProgram {
+  const extracted = extractInputCodeAndMetadata(input, withMetadata);
+
+  if (kind === InputKind.Generic) {
+    return new DecodedProgram(deblob(extracted.code, useBlockGas), extracted.metadata);
+  }
+
+  if (kind === InputKind.SPI) {
+    const spiCode = extractSpiCode(extracted.code);
+    return new DecodedProgram(deblob(spiCode, useBlockGas), extracted.metadata);
+  }
+
+  throw new Error(`Unknown kind: ${kind}`);
+}
+
 export function disassemble(input: u8[], kind: InputKind, withMetadata: HasMetadata): string {
-  const program = prepareProgram(kind, withMetadata, input, [], [], [], [], 0, false);
+  const decoded = decodeProgramWithMetadata(input, kind, withMetadata);
 
   let output = "";
   if (withMetadata === HasMetadata.Yes) {
     output = "Metadata: \n";
     output += "0x";
-    output += program.metadata.reduce((acc, x) => acc + x.toString(16).padStart(2, "0"), "");
+    output += decoded.metadata.reduce((acc, x) => acc + x.toString(16).padStart(2, "0"), "");
     output += "\n\n";
   }
 
-  output += getAssembly(program.program);
+  output += getAssembly(decoded.program);
 
   return output;
+}
+
+export function disassembleStructured(input: u8[], kind: InputKind, withMetadata: HasMetadata): DisassembledProgram {
+  const decoded = decodeProgramWithMetadata(input, kind, withMetadata);
+  return disassembleProgram(decoded.program, decoded.metadata);
 }
 
 export function prepareProgram(
@@ -71,19 +113,10 @@ export function prepareProgram(
   /** Compute gas per-block instead of per-instruction. */
   useBlockGas: boolean,
 ): StandardProgram {
-  let code = liftBytes(program);
-  let metadata = new Uint8Array(0);
-
-  if (hasMetadata === HasMetadata.Yes) {
-    const data = extractCodeAndMetadata(code);
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    code = data.code;
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    metadata = data.metadata;
-  }
+  const extracted = extractInputCodeAndMetadata(program, hasMetadata);
 
   if (kind === InputKind.Generic) {
-    const program = deblob(code, useBlockGas);
+    const program = deblob(extracted.code, useBlockGas);
 
     const builder = new MemoryBuilder(preallocateMemoryPages);
     const memory = buildMemory(builder, initialPageMap, initialMemory);
@@ -95,14 +128,14 @@ export function prepareProgram(
     }
 
     const exe: StandardProgram = new StandardProgram(program, memory, registers);
-    exe.metadata = metadata;
+    exe.metadata = extracted.metadata;
 
     return exe;
   }
 
   if (kind === InputKind.SPI) {
-    const exe = decodeSpi(code, liftBytes(args), preallocateMemoryPages);
-    exe.metadata = metadata;
+    const exe = decodeSpi(extracted.code, liftBytes(args), preallocateMemoryPages, useBlockGas);
+    exe.metadata = extracted.metadata;
     return exe;
   }
 

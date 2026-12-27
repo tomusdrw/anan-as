@@ -1,6 +1,6 @@
 import { Arguments, higNibble, lowNibble, REQUIRED_BYTES } from "./arguments";
 import { encodeVarU32 } from "./codec";
-import { INSTRUCTIONS, MISSING_INSTRUCTION } from "./instructions";
+import { lookupInstruction } from "./instructions";
 import { IntMath } from "./math";
 
 /** Turn given bytecode into a valid program. Add JumpTable and Mask. */
@@ -79,7 +79,7 @@ function buildMask(bytecode: Uint8Array): u8[] {
   const mask = new StaticArray<boolean>(bytecode.length);
   for (let i = 0; i < bytecode.length; i++) {
     const instruction = bytecode[i];
-    const iData = <i32>instruction < INSTRUCTIONS.length ? INSTRUCTIONS[instruction] : MISSING_INSTRUCTION;
+    const iData = lookupInstruction(instruction);
     mask[i] = true;
 
     const requiredBytes = REQUIRED_BYTES[iData.kind];
