@@ -366,7 +366,7 @@ export function resolveArguments(
       return resolved;
     case Arguments.OneRegOneExtImm:
       resolved.a = registers[Inst.reg(u64(args.a))];
-      resolved.b = portable.u64_add(u64(args.a) << u64(32), u64(args.b));
+      resolved.b = portable.u64_add(u64(portable.asU32(args.c)) << u64(32), u64(portable.asU32(args.b)));
       return resolved;
     case Arguments.OneRegTwoImm:
       resolved.a = registers[Inst.reg(u64(args.a))];

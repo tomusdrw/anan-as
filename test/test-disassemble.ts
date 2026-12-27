@@ -68,7 +68,7 @@ function wrapAsSpi(programBlob: number[], roData: number[] = [], rwData: number[
 }
 
 function runSuite({ name, mod }: DisassembleTarget): StructuredDisassembly {
-  const { Arguments, HasMetadata, InputKind, disassembleStructured } = mod;
+  const { Arguments, HasMetadata, InputKind, disassembleStructured, getBlockGasCosts } = mod;
 
   // Verify Arguments enum exports
   assert.strictEqual(Arguments.Zero, 0, `${name}: Arguments.Zero`);
@@ -219,6 +219,21 @@ function runSuite({ name, mod }: DisassembleTarget): StructuredDisassembly {
   assert.strictEqual(gapRes.blocks[0].gas, 1n, `${name}: gap block 0 gas`);
   assert.strictEqual(gapRes.instructions[1].blockIndex, 1, `${name}: gap inst 1 blockIndex`);
   assert.strictEqual(gapRes.instructions[1].isBlockStart, false, `${name}: gap inst 1 isBlockStart`);
+
+  // Verify getBlockGasCosts returns unpacked block gas matching structured blocks (Generic + SPI)
+  const genericGasCosts = getBlockGasCosts(blob, InputKind.Generic, HasMetadata.No);
+  const spiGasCosts = getBlockGasCosts(spiWithMeta, InputKind.SPI, HasMetadata.Yes);
+  const expectedGasCosts = res.blocks.map((b: { pc: number; gas: bigint }) => ({ pc: b.pc, gas: b.gas }));
+  assert.deepStrictEqual(
+    genericGasCosts.map((c: { pc: number; gas: bigint }) => ({ pc: c.pc, gas: c.gas })),
+    expectedGasCosts,
+    `${name}: Generic getBlockGasCosts matches blocks`,
+  );
+  assert.deepStrictEqual(
+    spiGasCosts.map((c: { pc: number; gas: bigint }) => ({ pc: c.pc, gas: c.gas })),
+    expectedGasCosts,
+    `${name}: SPI getBlockGasCosts matches blocks`,
+  );
 
   console.log(`PASS: disassembleStructured (${name})`);
   return res;

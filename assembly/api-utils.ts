@@ -21,19 +21,19 @@ export enum HasMetadata {
 
 class BlockGasCost {
   pc: ProgramCounter = 0;
-  gas: Gas = 0;
+  gas: Gas = u64(0);
 }
 
 export function getBlockGasCosts(input: u8[], kind: InputKind, withMetadata: HasMetadata): BlockGasCost[] {
-  const program = prepareProgram(kind, withMetadata, input, [], [], [], [], 0, true);
+  const decoded = decodeProgramWithMetadata(input, kind, withMetadata, true);
   const blockCosts: BlockGasCost[] = [];
-  const costs = program.program.gasCosts.codeAndGas;
+  const costs = decoded.program.gasCosts.codeAndGas;
   for (let n: i32 = 0; n < costs.length; n += 1) {
     const gas = costs[n] >> 8;
     if (gas !== 0) {
       const x = new BlockGasCost();
       x.pc = n;
-      x.gas = costs[n];
+      x.gas = u64(gas);
       blockCosts.push(x);
     }
   }
@@ -55,16 +55,21 @@ function extractInputCodeAndMetadata(input: u8[], withMetadata: HasMetadata): Co
   return new CodeAndMetadata(lifted, new Uint8Array(0));
 }
 
-function decodeProgramWithMetadata(input: u8[], kind: InputKind, withMetadata: HasMetadata): DecodedProgram {
+function decodeProgramWithMetadata(
+  input: u8[],
+  kind: InputKind,
+  withMetadata: HasMetadata,
+  useBlockGas: boolean = false,
+): DecodedProgram {
   const extracted = extractInputCodeAndMetadata(input, withMetadata);
 
   if (kind === InputKind.Generic) {
-    return new DecodedProgram(deblob(extracted.code, false), extracted.metadata);
+    return new DecodedProgram(deblob(extracted.code, useBlockGas), extracted.metadata);
   }
 
   if (kind === InputKind.SPI) {
     const spiCode = extractSpiCode(extracted.code);
-    return new DecodedProgram(deblob(spiCode, false), extracted.metadata);
+    return new DecodedProgram(deblob(spiCode, useBlockGas), extracted.metadata);
   }
 
   throw new Error(`Unknown kind: ${kind}`);
@@ -129,7 +134,7 @@ export function prepareProgram(
   }
 
   if (kind === InputKind.SPI) {
-    const exe = decodeSpi(extracted.code, liftBytes(args), preallocateMemoryPages);
+    const exe = decodeSpi(extracted.code, liftBytes(args), preallocateMemoryPages, useBlockGas);
     exe.metadata = extracted.metadata;
     return exe;
   }

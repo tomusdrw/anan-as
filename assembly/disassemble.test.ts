@@ -508,6 +508,18 @@ export const TESTS: Test[] = [
       totalCount += res.blocks[i].instructionCount;
     }
     assert.isEqual(totalCount, u32(res.instructions.length), "sum of block instructionCounts");
+
+    // Verify getBlockGasCosts matches block pc/gas for both Generic and SPI
+    const genericCosts = getBlockGasCosts(raw, InputKind.Generic, HasMetadata.No);
+    const spiCosts = getBlockGasCosts(wrapAsSpi(raw), InputKind.SPI, HasMetadata.No);
+    assert.isEqual(genericCosts.length, res.blocks.length, "generic getBlockGasCosts length");
+    assert.isEqual(spiCosts.length, res.blocks.length, "spi getBlockGasCosts length");
+    for (let i = 0; i < res.blocks.length; i++) {
+      assert.isEqual(genericCosts[i].pc, res.blocks[i].pc, `generic cost[${i}].pc`);
+      assert.isEqual(genericCosts[i].gas, res.blocks[i].gas, `generic cost[${i}].gas`);
+      assert.isEqual(spiCosts[i].pc, res.blocks[i].pc, `spi cost[${i}].pc`);
+      assert.isEqual(spiCosts[i].gas, res.blocks[i].gas, `spi cost[${i}].gas`);
+    }
     return assert;
   }),
 

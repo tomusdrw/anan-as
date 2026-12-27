@@ -3,7 +3,8 @@ import { jump_ind } from "./instructions/jump";
 import { trap } from "./instructions/misc";
 import { InstructionRun } from "./instructions/outcome";
 import { RUN } from "./instructions-exe";
-import { BasicBlocks, deblob, decodeArguments, JumpTable, Mask } from "./program";
+import { BasicBlocks, deblob, decodeArguments, JumpTable, Mask, resolveArguments } from "./program";
+import { newRegisters } from "./registers";
 import { Assert, Test, test } from "./test";
 
 export function u8arr(data: u8[]): Uint8Array {
@@ -172,6 +173,23 @@ export const TESTS: Test[] = [
       jumpTable.toString(),
       "JumpTable[0 -> 18446744073709551615, 1 -> 18446744073709551615, 2 -> 18446744073709551615, ]",
     );
+    return assert;
+  }),
+
+  test("should resolve OneRegOneExtImm 64-bit immediate correctly", () => {
+    const r = new Args();
+    // regA = 3, extImm = 0xdead_beef_cafe_babe
+    const data = StaticArray.fromArray<u8>([0x03, 0xbe, 0xba, 0xfe, 0xca, 0xef, 0xbe, 0xad, 0xde]);
+    const regs = newRegisters();
+    regs[3] = u64(0x1234);
+
+    const resolved = resolveArguments(r, Arguments.OneRegOneExtImm, data, 0, 9, regs);
+    const assert = new Assert();
+    assert.isEqual(resolved !== null, true, "resolved non-null");
+    if (resolved !== null) {
+      assert.isEqual(u64(resolved.a), u64(0x1234), "resolved register value");
+      assert.isEqual(u64(resolved.b), u64(0xdead_beef_cafe_babe), "resolved 64-bit immediate");
+    }
     return assert;
   }),
 ];
