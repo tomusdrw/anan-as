@@ -19,7 +19,7 @@
 		"asbuild:raw": "asc assembly/index.ts --target raw",
 		"asbuild:compiler": "asc assembly/index-compiler.ts --uncheckedBehavior=always --target compiler",
 		"asbuild:test": "asc assembly/test-run.ts --target test",
-		"build": "npm run asbuild:all && npm run asbuild:test && npm run tsbuild && npm run build:inline && npm run cp-build",
+		"build": "npm run asbuild:all && npm run asbuild:test && npm run build:inline && npm run tsbuild && npm run cp-build",
 		"build:inline": "tsx ./bin/build-inline.ts",
 		"cp-build": "rm -rf ./web/build; cp -r ./dist/build ./web/",
 		"format": "biome format --write",
