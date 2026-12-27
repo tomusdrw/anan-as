@@ -9,7 +9,7 @@ import {
   VmRunOptions,
 } from "./api-types";
 import { Args, Arguments, RELEVANT_ARGS } from "./arguments";
-import { INSTRUCTIONS, Instruction, MISSING_INSTRUCTION } from "./instructions";
+import { lookupInstruction } from "./instructions";
 import { Inst } from "./instructions/utils";
 import { Interpreter, Status } from "./interpreter";
 import { IntMath } from "./math";
@@ -18,8 +18,14 @@ import { Access, PAGE_SIZE, RESERVED_MEMORY } from "./memory-page";
 import { portable } from "./portable";
 import { decodeArguments, Program, resolveArguments } from "./program";
 
-function lookupInstruction(opcode: u8): Instruction {
-  return opcode >= <u8>INSTRUCTIONS.length ? MISSING_INSTRUCTION : INSTRUCTIONS[opcode];
+function regIndex(raw: u32): u8 {
+  return u8(Inst.reg(u64(raw)));
+}
+
+function setBranchOffset(inst: DisassembledInstruction, pc: u32, rawOffset: u32): void {
+  const offset = i32(rawOffset);
+  inst.offset = offset;
+  inst.targetPc = u32(i32(pc) + offset);
 }
 
 function fillInstructionArgs(inst: DisassembledInstruction, kind: Arguments, args: Args, pc: u32): void {
@@ -33,65 +39,56 @@ function fillInstructionArgs(inst: DisassembledInstruction, kind: Arguments, arg
       inst.imm = i32(args.a);
       inst.imm2 = i32(args.b);
       break;
-    case Arguments.OneOff: {
-      const offset = i32(args.a);
-      inst.offset = offset;
-      inst.targetPc = u32(i32(pc) + offset);
+    case Arguments.OneOff:
+      setBranchOffset(inst, pc, args.a);
       break;
-    }
     case Arguments.OneRegOneImm:
-      inst.regA = u8(Inst.reg(u64(args.a)));
+      inst.regA = regIndex(args.a);
       inst.imm = i32(args.b);
       break;
     case Arguments.OneRegOneExtImm:
-      inst.regA = u8(Inst.reg(u64(args.a)));
+      inst.regA = regIndex(args.a);
       inst.extImm = portable.u64_add(u64(portable.asU32(args.b)), u64(portable.asU32(args.c)) << u64(32));
       break;
     case Arguments.OneRegTwoImm:
-      inst.regA = u8(Inst.reg(u64(args.a)));
+      inst.regA = regIndex(args.a);
       inst.imm = i32(args.b);
       inst.imm2 = i32(args.c);
       break;
-    case Arguments.OneRegOneImmOneOff: {
-      inst.regA = u8(Inst.reg(u64(args.a)));
+    case Arguments.OneRegOneImmOneOff:
+      inst.regA = regIndex(args.a);
       inst.imm = i32(args.b);
-      const offset = i32(args.c);
-      inst.offset = offset;
-      inst.targetPc = u32(i32(pc) + offset);
+      setBranchOffset(inst, pc, args.c);
       break;
-    }
     case Arguments.TwoReg:
       // arguments.ts stores highNibble (r_A, source) in args.a and lowNibble (r_D, dest) in args.b
-      inst.regA = u8(Inst.reg(u64(args.a)));
-      inst.regD = u8(Inst.reg(u64(args.b)));
+      inst.regA = regIndex(args.a);
+      inst.regD = regIndex(args.b);
       break;
     case Arguments.TwoRegOneImm:
       // arguments.ts stores highNibble (r_B) in args.a and lowNibble (r_A) in args.b
-      inst.regA = u8(Inst.reg(u64(args.b)));
-      inst.regB = u8(Inst.reg(u64(args.a)));
+      inst.regA = regIndex(args.b);
+      inst.regB = regIndex(args.a);
       inst.imm = i32(args.c);
       break;
-    case Arguments.TwoRegOneOff: {
+    case Arguments.TwoRegOneOff:
       // arguments.ts stores highNibble (r_B) in args.a and lowNibble (r_A) in args.b
-      inst.regA = u8(Inst.reg(u64(args.b)));
-      inst.regB = u8(Inst.reg(u64(args.a)));
-      const offset = i32(args.c);
-      inst.offset = offset;
-      inst.targetPc = u32(i32(pc) + offset);
+      inst.regA = regIndex(args.b);
+      inst.regB = regIndex(args.a);
+      setBranchOffset(inst, pc, args.c);
       break;
-    }
     case Arguments.TwoRegTwoImm:
       // arguments.ts stores highNibble (r_B) in args.a and lowNibble (r_A) in args.b
-      inst.regA = u8(Inst.reg(u64(args.b)));
-      inst.regB = u8(Inst.reg(u64(args.a)));
+      inst.regA = regIndex(args.b);
+      inst.regB = regIndex(args.a);
       inst.imm = i32(args.c);
       inst.imm2 = i32(args.d);
       break;
     case Arguments.ThreeReg:
       // arguments.ts stores highNibble(b0) (r_B) in args.a, lowNibble(b0) (r_A) in args.b, lowNibble(b1) (r_D) in args.c
-      inst.regA = u8(Inst.reg(u64(args.b)));
-      inst.regB = u8(Inst.reg(u64(args.a)));
-      inst.regD = u8(Inst.reg(u64(args.c)));
+      inst.regA = regIndex(args.b);
+      inst.regB = regIndex(args.a);
+      inst.regD = regIndex(args.c);
       break;
   }
 }
@@ -121,6 +118,7 @@ export function disassembleProgram(p: Program, metadata: Uint8Array): Disassembl
   const instructions: DisassembledInstruction[] = [];
   const blocks: DisassembledBlock[] = [];
   let currentBlock: DisassembledBlock | null = null;
+  let previousTerminated = false;
 
   const argsRes = new Args();
   for (let i: i32 = 0; i < len; i++) {
@@ -137,7 +135,7 @@ export function disassembleProgram(p: Program, metadata: Uint8Array): Disassembl
     const args = decodeArguments(argsRes, iData.kind, p.code, i + 1, skipBytes);
 
     const isBlockStart = p.basicBlocks.isStart(pc);
-    if (currentBlock === null || isBlockStart) {
+    if (currentBlock === null || isBlockStart || previousTerminated) {
       const block = new DisassembledBlock();
       block.index = u32(blocks.length);
       block.pc = pc;
@@ -151,6 +149,7 @@ export function disassembleProgram(p: Program, metadata: Uint8Array): Disassembl
       currentBlock.instructionCount += 1;
       currentBlock.gas = portable.u64_add(currentBlock.gas, u64(iData.gas));
     }
+    previousTerminated = iData.isTerminating;
 
     const inst = new DisassembledInstruction();
     inst.pc = pc;
@@ -270,7 +269,7 @@ export function vmExecute(int: Interpreter, logs: boolean = false): void {
 
     if (logs && int.pc < u32(int.program.code.length)) {
       const instruction = int.program.code[int.pc];
-      const iData = instruction >= <u8>INSTRUCTIONS.length ? MISSING_INSTRUCTION : INSTRUCTIONS[instruction];
+      const iData = lookupInstruction(instruction);
       const skipBytes = int.program.mask.skipBytesToNextInstruction(int.pc);
       const args = resolveArguments(argsRes, iData.kind, int.program.code, int.pc + 1, skipBytes, int.registers);
       if (args !== null) {

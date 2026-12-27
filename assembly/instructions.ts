@@ -19,6 +19,10 @@ function instruction(name: string, kind: Arguments, gas: Gas, isTerminating: boo
 
 export const MISSING_INSTRUCTION = instruction("INVALID", Arguments.Zero, 1, false);
 
+export function lookupInstruction(opcode: u8): Instruction {
+  return opcode >= <u8>INSTRUCTIONS.length ? MISSING_INSTRUCTION : INSTRUCTIONS[opcode];
+}
+
 export const SBRK = instruction("SBRK", Arguments.TwoReg, 1);
 
 export const INSTRUCTIONS: StaticArray<Instruction> = StaticArray.fromArray<Instruction>([

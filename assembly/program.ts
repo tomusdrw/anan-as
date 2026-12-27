@@ -1,6 +1,6 @@
 import { Args, Arguments, DECODERS, MAX_DIRECT_READ_BYTES } from "./arguments";
 import { Decoder } from "./codec";
-import { INSTRUCTIONS, MISSING_INSTRUCTION } from "./instructions";
+import { lookupInstruction } from "./instructions";
 import { Inst } from "./instructions/utils";
 import { IntMath } from "./math";
 import { portable } from "./portable";
@@ -149,7 +149,7 @@ export class GasCosts {
       }
 
       const skipArgs = mask.skipBytesToNextInstruction(n);
-      const iData = code[n] >= <u8>INSTRUCTIONS.length ? MISSING_INSTRUCTION : INSTRUCTIONS[code[n]];
+      const iData = lookupInstruction(code[n]);
       costs[n] = code[n] | (iData.gas << 8);
       n += skipArgs;
     }
@@ -216,7 +216,7 @@ export class BasicBlocks {
       }
 
       const skipArgs = mask.skipBytesToNextInstruction(n);
-      const iData = code[n] >= <u8>INSTRUCTIONS.length ? MISSING_INSTRUCTION : INSTRUCTIONS[code[n]];
+      const iData = lookupInstruction(code[n]);
       const isTerminating = iData.isTerminating;
 
       if (isTerminating) {

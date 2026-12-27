@@ -3,7 +3,7 @@ import { DisassembledProgram, InitialChunk, InitialPage, VmInput, VmOutput, VmPa
 import { Gas } from "./gas";
 import { Interpreter } from "./interpreter";
 import { MaybePageFault, MemoryBuilder } from "./memory";
-import { deblob, extractCodeAndMetadata, liftBytes, Program, ProgramCounter } from "./program";
+import { CodeAndMetadata, deblob, extractCodeAndMetadata, liftBytes, Program, ProgramCounter } from "./program";
 import { NO_OF_REGISTERS, newRegisters, Registers } from "./registers";
 import { decodeSpi, extractSpiCode, StandardProgram } from "./spi";
 
@@ -47,26 +47,24 @@ class DecodedProgram {
   ) {}
 }
 
-function decodeProgramWithMetadata(input: u8[], kind: InputKind, withMetadata: HasMetadata): DecodedProgram {
-  let code = liftBytes(input);
-  let metadata = new Uint8Array(0);
-
+function extractInputCodeAndMetadata(input: u8[], withMetadata: HasMetadata): CodeAndMetadata {
+  const lifted = liftBytes(input);
   if (withMetadata === HasMetadata.Yes) {
-    const data = extractCodeAndMetadata(code);
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    code = data.code;
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    metadata = data.metadata;
+    return extractCodeAndMetadata(lifted);
   }
+  return new CodeAndMetadata(lifted, new Uint8Array(0));
+}
+
+function decodeProgramWithMetadata(input: u8[], kind: InputKind, withMetadata: HasMetadata): DecodedProgram {
+  const extracted = extractInputCodeAndMetadata(input, withMetadata);
 
   if (kind === InputKind.Generic) {
-    return new DecodedProgram(deblob(code, false), metadata);
+    return new DecodedProgram(deblob(extracted.code, false), extracted.metadata);
   }
 
   if (kind === InputKind.SPI) {
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    const spiCode = extractSpiCode(code);
-    return new DecodedProgram(deblob(spiCode, false), metadata);
+    const spiCode = extractSpiCode(extracted.code);
+    return new DecodedProgram(deblob(spiCode, false), extracted.metadata);
   }
 
   throw new Error(`Unknown kind: ${kind}`);
@@ -110,19 +108,10 @@ export function prepareProgram(
   /** Compute gas per-block instead of per-instruction. */
   useBlockGas: boolean,
 ): StandardProgram {
-  let code = liftBytes(program);
-  let metadata = new Uint8Array(0);
-
-  if (hasMetadata === HasMetadata.Yes) {
-    const data = extractCodeAndMetadata(code);
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    code = data.code;
-    // @ts-ignore: TS 5.9 Uint8Array generic parameter mismatch
-    metadata = data.metadata;
-  }
+  const extracted = extractInputCodeAndMetadata(program, hasMetadata);
 
   if (kind === InputKind.Generic) {
-    const program = deblob(code, useBlockGas);
+    const program = deblob(extracted.code, useBlockGas);
 
     const builder = new MemoryBuilder(preallocateMemoryPages);
     const memory = buildMemory(builder, initialPageMap, initialMemory);
@@ -134,14 +123,14 @@ export function prepareProgram(
     }
 
     const exe: StandardProgram = new StandardProgram(program, memory, registers);
-    exe.metadata = metadata;
+    exe.metadata = extracted.metadata;
 
     return exe;
   }
 
   if (kind === InputKind.SPI) {
-    const exe = decodeSpi(code, liftBytes(args), preallocateMemoryPages);
-    exe.metadata = metadata;
+    const exe = decodeSpi(extracted.code, liftBytes(args), preallocateMemoryPages);
+    exe.metadata = extracted.metadata;
     return exe;
   }
 

@@ -88,6 +88,22 @@ const module = await WebAssembly.instantiateStreaming(
 const ananAs = await instantiate(module);
 ```
 
+### Structured Disassembly
+
+For debuggers and tooling that need per-instruction metadata, raw byte slices, decoded arguments, and basic-block boundaries without parsing text:
+
+```javascript
+import { Arguments, disassembleStructured, HasMetadata, InputKind } from '@fluffylabs/anan-as';
+
+const program = disassembleStructured(Array.from(bytes), InputKind.SPI, HasMetadata.Yes);
+for (const inst of program.instructions) {
+  const rawBytes = program.code.subarray(inst.pc, inst.pc + inst.length);
+  if (inst.argKind === Arguments.OneRegOneExtImm) {
+    console.log(inst.pc, inst.name, `r${inst.regA}`, inst.extImm, rawBytes);
+  }
+}
+```
+
 ## Version Tags
 
 When installing the package, you can choose between stable releases

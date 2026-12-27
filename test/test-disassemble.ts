@@ -207,6 +207,19 @@ function runSuite({ name, mod }: DisassembleTarget): StructuredDisassembly {
   assert.strictEqual(truncRes.instructions.length, 1);
   assert.strictEqual(truncRes.instructions[0].extImm, 0x2211n);
 
+  // Verify backward offset wraparound and >24-byte skip gap parity across WASM & portable JS
+  const wrapRes = disassembleStructured(buildProgramBlob([40, 0xfc], [0]), InputKind.Generic, HasMetadata.No);
+  assert.strictEqual(wrapRes.instructions[0].offset, -4, `${name}: wrap offset`);
+  assert.strictEqual(wrapRes.instructions[0].targetPc, 0xffff_fffc, `${name}: wrap targetPc`);
+
+  const gapCode = new Array<number>(32).fill(0);
+  gapCode[31] = 50; // JUMP_IND
+  const gapRes = disassembleStructured(buildProgramBlob(gapCode, [0, 31]), InputKind.Generic, HasMetadata.No);
+  assert.strictEqual(gapRes.blocks.length, 2, `${name}: gap blocks`);
+  assert.strictEqual(gapRes.blocks[0].gas, 1n, `${name}: gap block 0 gas`);
+  assert.strictEqual(gapRes.instructions[1].blockIndex, 1, `${name}: gap inst 1 blockIndex`);
+  assert.strictEqual(gapRes.instructions[1].isBlockStart, false, `${name}: gap inst 1 isBlockStart`);
+
   console.log(`PASS: disassembleStructured (${name})`);
   return res;
 }

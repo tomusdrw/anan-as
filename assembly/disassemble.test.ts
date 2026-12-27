@@ -1,6 +1,24 @@
+import { DisassembledBlock } from "./api-types";
 import { Arguments, disassemble, disassembleStructured, getBlockGasCosts, HasMetadata, InputKind } from "./api-utils";
 import { encodeVarU32 } from "./codec";
 import { Assert, Test, test } from "./test";
+
+function assertBlock(
+  assert: Assert,
+  block: DisassembledBlock,
+  index: u32,
+  pc: u32,
+  endPc: u32,
+  instructionCount: u32,
+  gas: u64,
+): void {
+  const prefix = `b${index}`;
+  assert.isEqual(block.index, index, `${prefix}.index`);
+  assert.isEqual(block.pc, pc, `${prefix}.pc`);
+  assert.isEqual(block.endPc, endPc, `${prefix}.endPc`);
+  assert.isEqual(block.instructionCount, instructionCount, `${prefix}.count`);
+  assert.isEqual(block.gas, gas, `${prefix}.gas`);
+}
 
 /** Build a Generic PVM blob from code bytes, instruction start offsets, and optional jump table. */
 function buildProgramBlob(code: u8[], instructionOffsets: u32[], jumpTable: u32[] = [], jumpItemLen: u8 = 0): u8[] {
@@ -347,35 +365,12 @@ export const TESTS: Test[] = [
 
     // Basic blocks verification
     assert.isEqual(res.blocks.length, 6, "blocks count");
-    assert.isEqual(res.blocks[0].pc, 0, "b0.pc");
-    assert.isEqual(res.blocks[0].endPc, 1, "b0.endPc");
-    assert.isEqual(res.blocks[0].instructionCount, 1, "b0.count");
-    assert.isEqual(res.blocks[0].gas, u64(1), "b0.gas");
-
-    assert.isEqual(res.blocks[1].pc, 1, "b1.pc");
-    assert.isEqual(res.blocks[1].endPc, 10, "b1.endPc");
-    assert.isEqual(res.blocks[1].instructionCount, 3, "b1.count");
-    assert.isEqual(res.blocks[1].gas, u64(3), "b1.gas");
-
-    assert.isEqual(res.blocks[2].pc, 10, "b2.pc");
-    assert.isEqual(res.blocks[2].endPc, 32, "b2.endPc");
-    assert.isEqual(res.blocks[2].instructionCount, 4, "b2.count");
-    assert.isEqual(res.blocks[2].gas, u64(4), "b2.gas");
-
-    assert.isEqual(res.blocks[3].pc, 32, "b3.pc");
-    assert.isEqual(res.blocks[3].endPc, 40, "b3.endPc");
-    assert.isEqual(res.blocks[3].instructionCount, 3, "b3.count");
-    assert.isEqual(res.blocks[3].gas, u64(3), "b3.gas");
-
-    assert.isEqual(res.blocks[4].pc, 40, "b4.pc");
-    assert.isEqual(res.blocks[4].endPc, 46, "b4.endPc");
-    assert.isEqual(res.blocks[4].instructionCount, 1, "b4.count");
-    assert.isEqual(res.blocks[4].gas, u64(1), "b4.gas");
-
-    assert.isEqual(res.blocks[5].pc, 46, "b5.pc");
-    assert.isEqual(res.blocks[5].endPc, 50, "b5.endPc");
-    assert.isEqual(res.blocks[5].instructionCount, 2, "b5.count");
-    assert.isEqual(res.blocks[5].gas, u64(2), "b5.gas");
+    assertBlock(assert, res.blocks[0], 0, 0, 1, 1, u64(1));
+    assertBlock(assert, res.blocks[1], 1, 1, 10, 3, u64(3));
+    assertBlock(assert, res.blocks[2], 2, 10, 32, 4, u64(4));
+    assertBlock(assert, res.blocks[3], 3, 32, 40, 3, u64(3));
+    assertBlock(assert, res.blocks[4], 4, 40, 46, 1, u64(1));
+    assertBlock(assert, res.blocks[5], 5, 46, 50, 2, u64(2));
 
     return assert;
   }),
@@ -513,6 +508,55 @@ export const TESTS: Test[] = [
       totalCount += res.blocks[i].instructionCount;
     }
     assert.isEqual(totalCount, u32(res.instructions.length), "sum of block instructionCounts");
+    return assert;
+  }),
+
+  test("should handle >24-byte skip gap, jump table overflow clamping, and negative targetPc wraparound", () => {
+    const assert = new Assert();
+
+    // 1. >24-byte skip gap after terminating TRAP (pc 0, 30 zero bytes, JUMP_IND at pc 31)
+    const gapCode = new Array<u8>(32);
+    for (let i = 0; i < 32; i++) gapCode[i] = 0;
+    gapCode[0] = 0; // TRAP (terminating)
+    gapCode[31] = 50; // JUMP_IND
+    const gapBlob = buildProgramBlob(gapCode, [0, 31]);
+    const gapRes = disassembleStructured(gapBlob, InputKind.Generic, HasMetadata.No);
+
+    assert.isEqual(gapRes.instructions.length, 2, "gap instructions count");
+    assert.isEqual(gapRes.instructions[0].pc, 0, "gap i0 pc");
+    assert.isEqual(gapRes.instructions[0].length, 26, "gap i0 length capped at MAX_SKIP + 2");
+    assert.isEqual(gapRes.instructions[0].blockIndex, 0, "gap i0 blockIndex");
+    assert.isEqual(gapRes.instructions[0].isBlockStart, true, "gap i0 isBlockStart");
+    assert.isEqual(gapRes.instructions[1].pc, 31, "gap i1 pc");
+    assert.isEqual(gapRes.instructions[1].length, 1, "gap i1 length");
+    assert.isEqual(gapRes.instructions[1].blockIndex, 1, "gap i1 starts new block after terminated block");
+    assert.isEqual(gapRes.instructions[1].isBlockStart, false, "gap i1 not a valid BasicBlocks jump target");
+    assert.isEqual(gapRes.blocks.length, 2, "gap blocks count");
+    assertBlock(assert, gapRes.blocks[0], 0, 0, 26, 1, u64(1));
+    assertBlock(assert, gapRes.blocks[1], 1, 31, 32, 1, u64(1));
+
+    // 2. Jump table entry >= 2^32 is clamped to 0xffff_ffff instead of wrapping to 0
+    const overflowBlob: u8[] = [
+      1, // jumpTableLength = 1
+      5, // jumpItemLen = 5 bytes
+      1, // codeLength = 1
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x01, // 0x1_0000_0000
+      0, // TRAP
+      1, // mask
+    ];
+    const overflowRes = disassembleStructured(overflowBlob, InputKind.Generic, HasMetadata.No);
+    assert.isArrayEqual<u32>(overflowRes.jumpTable, [u32(0xffff_ffff)], "clamped overflowing jump table entry");
+
+    // 3. Backward branch offset wraparound mod 2^32 (pc=0, offset=-4 -> targetPc=0xffff_fffc)
+    const wrapBlob = buildProgramBlob([40, 0xfc], [0]);
+    const wrapRes = disassembleStructured(wrapBlob, InputKind.Generic, HasMetadata.No);
+    assert.isEqual(wrapRes.instructions[0].offset, -4, "wrap offset");
+    assert.isEqual(wrapRes.instructions[0].targetPc, u32(0xffff_fffc), "wrap targetPc");
+
     return assert;
   }),
 ];
