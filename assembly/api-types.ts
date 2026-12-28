@@ -57,7 +57,15 @@ export class VmOutput {
 export class DisassembledBlock {
   /** 0-based basic block index. */
   index: u32 = 0;
-  /** Starting program counter (byte offset in `code`) of the basic block. */
+  /**
+   * Starting program counter (byte offset in `code`) of the basic block.
+   * This is always the `pc` of an actual instruction: blocks split at the
+   * next instruction after a terminating one. That can differ from
+   * `getBlockGasCosts`, whose positions come from `BasicBlocks` and are
+   * capped at `terminator pc + 1 + skip` with `skip` capped at 25, so a
+   * gap of more than 24 bytes after a terminating instruction reports the
+   * capped position (inside the gap) there instead of this instruction.
+   */
   pc: u32 = 0;
   /** Exclusive end byte offset in `code` (`lastInstruction.pc + lastInstruction.length`). */
   endPc: u32 = 0;
@@ -128,7 +136,13 @@ export class DisassembledInstruction {
   isTerminating: boolean = false;
   /** 0-based basic block index (matching `DisassembledProgram.blocks[blockIndex]`). */
   blockIndex: u32 = 0;
-  /** Whether this instruction starts a basic block (`BasicBlocks.isStart(pc)`). */
+  /**
+   * Whether this instruction starts a basic block (`BasicBlocks.isStart(pc)`).
+   * Note this can be `false` for the first instruction of a block when a gap
+   * of more than 24 bytes follows a terminating instruction: `BasicBlocks`
+   * marks the capped `pc + 1 + skip` position (see `DisassembledBlock.pc`),
+   * while `blockIndex` still starts a new block at this instruction.
+   */
   isBlockStart: boolean = false;
 }
 

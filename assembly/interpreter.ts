@@ -1,6 +1,6 @@
 import { Args } from "./arguments";
 import { GasCounter, gasCounter } from "./gas";
-import { INSTRUCTIONS, MISSING_INSTRUCTION } from "./instructions";
+import { lookupInstruction, MISSING_INSTRUCTION } from "./instructions";
 import { Outcome, OutcomeData, Result } from "./instructions/outcome";
 import { RUN } from "./instructions-exe";
 import { Memory, MemoryBuilder } from "./memory";
@@ -116,7 +116,7 @@ export class Interpreter {
       const codeAndGas = portable.staticArrayAt(gasCosts, pc);
       const instruction = codeAndGas & 0xff;
       const gasCost = codeAndGas >> 8;
-      const iData = <i32>instruction < INSTRUCTIONS.length ? unchecked(INSTRUCTIONS[instruction]) : MISSING_INSTRUCTION;
+      const iData = lookupInstruction(u8(instruction));
 
       if (gasCost > 0 && this.gas.sub(gasCost)) {
         this.status = Status.OOG;
